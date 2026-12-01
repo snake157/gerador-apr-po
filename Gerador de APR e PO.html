@@ -339,6 +339,11 @@ textarea{resize:vertical}
 .ajuste-fotos .btn{text-transform:uppercase;letter-spacing:.03em;font-size:12.5px;text-align:center}
 #editor{container-type:inline-size}
 #editor .apr-topo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}   /* os 3 botões numa linha só */
+/* IMPORTAR / COMPARAR / PENDÊNCIAS presos logo abaixo da barra ao rolar o editor, com sombra fina quando o
+   conteúdo passa por baixo (01/12/2026, exemplo aprovado); os pulos para uma etapa param abaixo deles */
+#editor .apr-topo{position:sticky;top:var(--alt-barra,0px);z-index:4;background:var(--ui-bg);margin:0;padding:10px 12px 8px;transition:box-shadow .15s}
+#editor .apr-topo.solto{box-shadow:0 3px 5px -2px rgba(0,0,0,.18);border-bottom:1px solid var(--ui-borda)}
+#editor{scroll-padding-top:calc(var(--alt-barra,0px) + 50px)}
 /* AJUSTAR FOTOS entre Cabeçalho e Etapas, ocupando a linha, na cor da barra do PO */
 #editor .linha-fotos{margin:10px;display:flex}
 #editor .linha-fotos .btn{flex:1;padding:7px 9px;font-weight:600;text-align:center;color:#fff;background:var(--azul);border-color:var(--azul)}
@@ -3516,6 +3521,7 @@ function renderEditor() {
   mostrarArquivo();
   // as abas APR / PO ficam presas logo abaixo da barra do título ao rolar o editor (medida depois da linha "Arquivo:")
   const barra = ed.querySelector('.barra'); if (barra) ed.style.setProperty('--alt-barra', barra.offsetHeight + 'px');
+  ed.querySelector('.apr-topo')?.classList.toggle('solto', ed.scrollTop > 4);   // sombra da linha de botões presa (01/12/2026)
   atualizarInfos();
   botoesHist();
 }
@@ -4416,6 +4422,8 @@ window.addEventListener('afterprint', ajustarZoom);
   const C = document.querySelector(c), B = document.querySelector(b);
   const atualizar = () => B.classList.toggle('visivel', C.scrollTop > 200);
   C.addEventListener('scroll', atualizar, {passive: true});
+  // sombra da linha de botões presa no topo do editor (01/12/2026)
+  if (c === '#editor') C.addEventListener('scroll', () => C.querySelector('.apr-topo')?.classList.toggle('solto', C.scrollTop > 4), {passive: true});
   B.addEventListener('click', () => C.scrollTo({top: 0, behavior: 'smooth'}));
 });
 </script>
