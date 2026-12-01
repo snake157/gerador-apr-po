@@ -117,6 +117,18 @@ s.sai{color:var(--so-tx)} .entra{background:var(--ok-bg);color:var(--ok-tx);padd
   .explorar.lado-a-lado figure{position:static;max-width:420px}
   .arvore .no{grid-template-columns:minmax(0,1fr);gap:0}
 }
+/* foto sempre inteira na tela; lista ao lado (fotos largas) */
+.explorar:not(.lado-a-lado){grid-template-columns:minmax(0,1fr) minmax(230px,280px);gap:20px;align-items:start}
+.explorar:not(.lado-a-lado) figure{position:sticky;top:12px;justify-self:stretch;max-width:calc((100vh - 110px) * var(--ar) + 22px)}
+.explorar:not(.lado-a-lado) .partes{grid-template-columns:minmax(0,1fr)}
+.explorar.lado-a-lado{grid-template-columns:auto minmax(0,1fr)}
+.explorar.lado-a-lado figure{top:12px;width:min(380px,calc((100vh - 110px) * var(--ar) + 22px))}
+@media (max-width:900px){
+  .explorar:not(.lado-a-lado),.explorar.lado-a-lado{grid-template-columns:minmax(0,1fr)}
+  .explorar figure,.explorar.lado-a-lado figure{position:sticky;top:0;z-index:2;justify-self:center;width:auto;max-width:calc(45vh * var(--ar) + 22px)}
+  .explorar:not(.lado-a-lado) .partes{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+}
+
 </style>
 </head>
 <body>
