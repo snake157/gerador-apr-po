@@ -160,7 +160,21 @@ async function gerarWord() {
     corpo.childNodes.forEach(x => andar(x, {}));
     return out.join('');
   }
-  async function pilhaXml(itens, larguraMm) {
+  async function pilhaXml(itens, larguraMm, duas = false) {
+    // PERIGOS em 2 COLUNAS (14/12/2026): uma tabela sem borda por par; ímpar = o último sozinho e centralizado
+    if (duas && itens.length > 1) {
+      let x = '';
+      for (let k = 0; k < itens.length; k += 2) {
+        const cel = [];
+        for (const it of itens.slice(k, k + 2)) {
+          const m = await img(it.src);
+          cel.push((m ? (t => par(desenho(m, t.w, t.h), {antes: 60}))(caberEm(m.w / m.h, 20.5, 18)) : '') + txt(it.rotulo || '', {sz: 7, b: true, depois: 40}));
+        }
+        // ímpar: o último numa tabela de meia largura, centralizada; um parágrafo mínimo entre as tabelas (sem ele o Word junta as duas)
+        x += tabelaSemBorda(cel.map(() => TW(21.6)), cel) + '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>';
+      }
+      return x;
+    }
     let x = '';
     for (const it of itens) {
       const m = await img(it.src);
@@ -218,7 +232,7 @@ async function gerarWord() {
         {c1: 7, c2: 10, r1: 2 + k, r2: 2 + k, fundo: AZUL, xml: txt(s.tipo, {sz: 8, b: true, cor: 'FFFFFF'})},
         {c1: 11, c2: 13, r1: 2 + k, r2: 2 + k, xml: txt(s.valor, {sz: 8, jc: 'both'})},
       ]),
-      {c1: 14, c2: 14, r1: 1, r2: nR, xml: await pilhaXml(b.perigos.map(p => ({src: imgPerigo(p), rotulo: p.rotulo})))},
+      {c1: 14, c2: 14, r1: 1, r2: nR, xml: await pilhaXml(b.perigos.map(p => ({src: imgPerigo(p), rotulo: p.rotulo})), 0, colPerigos(b.etapa) === 2)},
       {c1: 15, c2: 17, r1: 1, r2: nR, xml: episPO(b.etapa).length ? await pilhaXml(b.epis.map(p => ({src: imgEpi(p), rotulo: p.rotulo}))) : txt('N/A', {sz: 8, b: true})},
     ];
     return {alturas, celulas};

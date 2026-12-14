@@ -213,6 +213,15 @@ textarea{resize:vertical}
 .picto img{height:18mm;width:21.6mm;object-fit:contain;display:block}   /* 18 mm: cabem 3 pictogramas em meia página */
 .picto .falta{height:18mm;width:18mm;border:.3mm dashed #b91c1c;color:#b91c1c;font-size:6pt;display:flex;align-items:center;justify-content:center}
 .picto span{display:block;margin-top:.5mm;padding:0 .5mm;overflow-wrap:anywhere}
+/* PERIGOS em 2 COLUNAS (14/12/2026): dois pictogramas por linha, mesmo tamanho (18 mm); ímpar = o último sozinho e centralizado */
+.pilha.duas{display:grid;grid-template-columns:1fr 1fr;align-content:center;justify-items:center;align-items:start;column-gap:1mm;row-gap:1.5mm}
+.pilha.duas .picto img{width:20.5mm}
+.pilha.duas .so{grid-column:1/3;width:50%}
+.col-perigos{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 2px}
+.col-perigos .opc{display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--ui-borda);border-radius:5px;background:#fff;padding:6px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.col-perigos .opc:has(input:checked){border-color:var(--ui-acento);background:#eff6ff}
+.col-perigos .opc input{margin:0;flex:none}
+.col-perigos svg{width:22px;height:22px;flex:none}
 
 /* anexos, treinamento, histórico */
 .faixa{height:5mm;font-size:9pt;font-weight:700}
@@ -2269,6 +2278,26 @@ function selecao(rotulo, obj, chave, opcoes, estrutura = false) {
     opcoes.map(([v, t]) => el('option', {value: v, selected: String(obj[chave]) === String(v)}, t)));
   return el('label', {class: 'campo'}, el('span', {}, rotulo), s);
 }
+// PERIGOS em 1 COLUNA (padrão) ou 2 COLUNAS, por etapa (14/12/2026; ícones como o botão Colunas do Word)
+const colPerigos = e => e && e.colPerigos === 2 ? 2 : 1;
+function iconeColunas(n) {
+  const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+  const linhas = n === 2
+    ? 'M5.5 6.5h5M5.5 9.5h5M5.5 12.5h5M5.5 15.5h5M5.5 18.5h3.5M13.5 6.5h5M13.5 9.5h5M13.5 12.5h5M13.5 15.5h5M13.5 18.5h3.5'
+    : 'M5.5 6.5h13M5.5 9.5h13M5.5 12.5h13M5.5 15.5h13M5.5 18.5h8';
+  s.innerHTML = `<rect x="2.5" y="2.5" width="19" height="19" rx="1" fill="#fff" stroke="#374151" stroke-width="1.2"/><path d="${linhas}" stroke="#2B579A" stroke-width="1.6" stroke-linecap="round" fill="none"/>`;
+  return s;
+}
+function opcaoColPerigos(e) {
+  const nome = 'colper-' + e.id;
+  const op = n => el('label', {class: 'opc', title: n === 2 ? '2 pictogramas por linha' : '1 pictograma por linha'},
+    el('input', {type: 'radio', name: nome, checked: colPerigos(e) === n, onchange: () => { if (n === 2) e.colPerigos = 2; else delete e.colPerigos; mudou(true); }}),
+    iconeColunas(n), n === 2 ? '2 COLUNAS' : '1 COLUNA');
+  return el('div', {'data-campo': 'col-perigos'},
+    el('div', {class: 'col-perigos'}, op(1), op(2)),
+    el('div', {class: 'dica'}, 'Aplicado apenas para esta etapa.'));
+}
 function mover(lista, i, d) {
   const j = i + d;
   if (j < 0 || j >= lista.length) return;
@@ -3340,6 +3369,7 @@ function edEtapa(e, i) {
     }}, '+ Recurso')),
     el('div', {class: 'sub', 'data-campo': 'perigos'}, 'Perigos'),
     el('div', {class: 'chips'}, e.perigos.map((p, j) => chipPicto(p, imgPerigo(p), e.perigos, j, 'perigo-' + j, 'perigo'))),
+    opcaoColPerigos(e),
     el('div', {class: 'linha-botoes'}, el('button', {class: 'btn', onclick: () => abrirSeletor('Adicionar perigo', BIB.perigos, nome => { e.perigos.push({nome, rotulo: rotuloPadrao(nome)}); mudou(true); })}, '+ Perigo')),
     el('div', {class: 'sub', 'data-campo': 'epis'}, "EPI's específicos"),
     el('div', {class: 'chips'}, e.epis.map((p, j) => chipPicto(p, imgEpi(p), e.epis, j, 'epi-' + j, 'epi'))),
@@ -3752,15 +3782,17 @@ let med = null;
 function prepararMedidor() {
   const desc = el('div', {class: 'desc', 'data-med': 'desc'});
   const per = el('div', {class: 'pilha', 'data-med': 'per', style: 'height:auto;justify-content:flex-start'});
+  const per2 = el('div', {class: 'pilha duas', 'data-med': 'per2', style: 'height:auto;align-content:start'});
   const epi = el('div', {class: 'pilha', 'data-med': 'epi', style: 'height:auto;justify-content:flex-start'});
   const sub = el('div', {class: 'sub-val', 'data-med': 'sub', style: 'grid-column:11/14;display:block'});
   const g = el('div', {class: 'g17 bloco'},
     sub,
     el('div', {class: 'c-desc', style: 'grid-column:7/14'}, desc),
     el('div', {style: 'grid-column:14/15'}, per),
+    el('div', {style: 'grid-column:14/15;grid-row:2'}, per2),
     el('div', {style: 'grid-column:15/18'}, epi));
   $('#medidor').replaceChildren(el('div', {class: 'pagina', style: 'height:auto'}, el('div', {class: 'conteudo', style: 'height:auto'}, g)));
-  med = {desc, per, epi, sub};
+  med = {desc, per, per2, epi, sub};
 }
 // uma linha da descrição no documento: marcador à esquerda (recuo do nível) e o texto com o alinhamento escolhido
 function itemDescricao(it) {
@@ -3798,7 +3830,9 @@ function dividirEtapa(e, meiaLivre = false) {
   const subs = e.sublinhas.filter(s => (s.valor || '').trim());
   // recursos: o texto quebra em mais linhas (fonte de 8 pt mantida) e a sublinha cresce
   const hS = subs.map(s => Math.max(SUB_ALT, altura(el('div', {class: 'sub-txt'}, s.valor), med.sub, 0.4)));
-  const per = perigosPO(e), hP = per.map(p => altura(pictoNo(p, imgPerigo(p)), med.per, 1.5));
+  const per = perigosPO(e), duasP = colPerigos(e) === 2;
+  // 2 COLUNAS: cada pictograma medido na meia coluna; a linha tem a altura do mais alto do par
+  const hP = per.map(p => altura(pictoNo(p, imgPerigo(p)), duasP ? med.per2 : med.per, 1.5));
   const epi = episPO(e), hE = epi.map(p => altura(pictoNo(p, imgEpi(p)), med.epi, 1.5));
   const FOLGA = 2;
   let iF = 0, iB = 0, iS = 0, iP = 0, iE = 0;
@@ -3826,7 +3860,8 @@ function dividirEtapa(e, meiaLivre = false) {
       while (nS > 0 && usado > dispDesc(nS)) nS--;
     }
     const pegar = (alts, ini) => { let n = 0, s = 0; while (ini + n < alts.length && s + alts[ini + n] <= H - 2 - FOLGA) { s += alts[ini + n]; n++; } return n; };
-    return {nF, nB, nS, nP: pegar(hP, iP), nE: pegar(hE, iE)};
+    const pegarPares = (alts, ini) => { let n = 0, s = 0; while (ini + n < alts.length) { const h = Math.max(alts[ini + n], alts[ini + n + 1] || 0); if (s + h > H - 2 - FOLGA) break; s += h; n = Math.min(n + 2, alts.length - ini); } return n; };
+    return {nF, nB, nS, nP: duasP ? pegarPares(hP, iP) : pegar(hP, iP), nE: pegar(hE, iE)};
   }
   const sobra = () => ({f: fotos.length - iF, b: bullets.length - iB, s: subs.length - iS, p: per.length - iP, e: epi.length - iE});
   const cabeTudo = c => { const r = sobra(); return c.nF >= r.f && c.nB >= r.b && c.nS >= r.s && c.nP >= r.p && c.nE >= r.e; };
@@ -3986,8 +4021,8 @@ function blocoEtapa(b, numEtapa) {
     b.subs.map((s, k) => [
       el('div', {class: 'azul centro sub-rot', 'data-alvo': 'recurso-' + b.etapa.sublinhas.indexOf(s), style: pos('7/11', `${k + 2}/${k + 3}`)}, s.tipo),
       el('div', {class: 'sub-val', 'data-alvo': 'recurso-' + b.etapa.sublinhas.indexOf(s), style: pos('11/14', `${k + 2}/${k + 3}`)}, el('div', {class: 'sub-txt'}, s.valor))]),
-    el('div', {'data-alvo': 'perigos', style: pos('14/15', tudo)}, el('div', {class: 'pilha'},
-      b.perigos.map(p => { const n = pictoNo(p, imgPerigo(p)); n.dataset.alvo = 'perigo-' + b.etapa.perigos.indexOf(p); return n; }))),
+    el('div', {'data-alvo': 'perigos', style: pos('14/15', tudo)}, el('div', {class: colPerigos(b.etapa) === 2 ? 'pilha duas' : 'pilha'},
+      b.perigos.map((p, k) => { const n = pictoNo(p, imgPerigo(p)); n.dataset.alvo = 'perigo-' + b.etapa.perigos.indexOf(p); if (colPerigos(b.etapa) === 2 && k === b.perigos.length - 1 && k % 2 === 0) n.classList.add('so'); return n; }))),
     el('div', {'data-alvo': 'epis', style: pos('15/18', tudo)}, el('div', {class: 'pilha'},
       episPO(b.etapa).length ? b.epis.map(p => { const n = pictoNo(p, imgEpi(p)); n.dataset.alvo = 'epi-' + b.etapa.epis.indexOf(p); return n; }) : el('div', {class: 'sem-epi'}, 'N/A'))));
 }

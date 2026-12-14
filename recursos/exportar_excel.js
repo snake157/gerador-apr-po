@@ -304,8 +304,33 @@ async function gerarExcel() {
     });
     return runs;
   }
-  async function pilha(p, itens, col1, col2, topo, alt) {
+  async function pilha(p, itens, col1, col2, topo, alt, duas = false) {
     const x0 = p.esquerda(col1), w = p.largura(col1, col2), gap = 1.5 * ESC;
+    // PERIGOS em 2 COLUNAS (14/12/2026): dois por linha, mesmo tamanho; ímpar = o último sozinho e centralizado
+    if (duas && itens.length > 1) {
+      const meia = w / 2, linhas = [];
+      for (let k = 0; k < itens.length; k += 2) {
+        const par = [];
+        for (const it of itens.slice(k, k + 2)) {
+          const im = await imagemXL(it.src);
+          let iw = 0, ih = 0;
+          if (im) { const t = caberEm(im.w / im.h, 20.5 * ESC, 18 * ESC); iw = t.w * 0.97; ih = t.h * 0.97; }
+          par.push({im, iw, ih, th: txtW(it.rotulo, 7, meia - 4), rotulo: it.rotulo});
+        }
+        linhas.push({par, h: Math.max(...par.map(f => f.ih * 1.05 + f.th))});
+      }
+      const total = linhas.reduce((s, l) => s + l.h + gap, 0);
+      let y = topo + Math.max(2, (alt - total) / 2);
+      for (const l of linhas) {
+        l.par.forEach((f, j) => {
+          const xc = l.par.length === 1 ? x0 + w / 4 : x0 + j * meia;
+          if (f.im) p.desenhos.push({tipo: 'img', img: f.im, x: xc + (meia - f.iw) / 2, y, w: f.iw, h: f.ih});
+          p.desenhos.push({tipo: 'txt', texto: f.rotulo, sz: 7, b: true, x: xc + 2, y: y + f.ih * 1.05, w: meia - 4, h: f.th});
+        });
+        y += l.h + gap;
+      }
+      return;
+    }
     const fs = [];
     for (const it of itens) {
       const im = await imagemXL(it.src);
@@ -383,7 +408,7 @@ async function gerarExcel() {
     let yp = topo + (alt - (pts.length * lado + (pts.length - 1) * 3 * ESC)) / 2;
     const xH = p.esquerda(L(6)), wH = p.largura(L(6));
     for (const k of pts) { if (icones[k]) p.desenhos.push({tipo: 'img', img: icones[k], x: xH + (wH - lado) / 2, y: yp, w: lado, h: lado}); yp += lado + 3 * ESC; }
-    await pilha(p, b.perigos.map(x => ({src: imgPerigo(x), rotulo: x.rotulo})), L(14), L(14), topo, alt);
+    await pilha(p, b.perigos.map(x => ({src: imgPerigo(x), rotulo: x.rotulo})), L(14), L(14), topo, alt, colPerigos(b.etapa) === 2);
     await pilha(p, b.epis.map(x => ({src: imgEpi(x), rotulo: x.rotulo})), L(15), L(17), topo, alt);
     return ult + 1;
   }
