@@ -2417,17 +2417,19 @@ const APR = (() => {
     }
     return '';
   }
-  // "Empresa:" com o nome na mesma célula ou na célula à direita (Ordem de Serviço; senão a 1ª aba)
-  function empresaDe(cel) {
+  // "Empresa:" / "Elaboração:" com o valor na mesma célula ou na célula à direita (Ordem de Serviço; senão a 1ª aba)
+  function campoOS(cel, rotulo) {      // rotulo: RegExp do nome do campo, ex. /empresa/
     const L = porLinha(cel), umaLinha = s => String(s || '').replace(/\s+/g, ' ').trim();
+    const re = new RegExp('^\\s*' + rotulo.source + '\\s*(:|$)', 'i');
     for (const n of Object.keys(L).map(Number).sort((a, b) => a - b)) {
       const ks = Object.keys(L[n]).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
-      const i = ks.findIndex(k => /^\s*empresa\s*(:|$)/i.test(String(L[n][k])));
+      const i = ks.findIndex(k => re.test(String(L[n][k])));
       if (i < 0) continue;
-      const resto = umaLinha(depoisDe(L[n][ks[i]], 'EMPRESA'));
+      const t = String(L[n][ks[i]]), resto = t.includes(':') ? umaLinha(t.slice(t.indexOf(':') + 1)) : '';
       if (resto) return resto;
       const viz = ks.slice(i + 1).map(k => umaLinha(L[n][k])).find(Boolean);
-      return viz && !/:$/.test(viz) ? viz : '';
+      // vizinho que é outro rótulo ("APR №.: 88", "Revisão:", "Data:"): o campo estava vazio
+      return viz && !/:/.test(viz) && !/^(APR\b|N\s*[º°o№]|REVIS|DATA\b)/i.test(viz) ? viz : '';
     }
     return '';
   }
@@ -2559,9 +2561,12 @@ const APR = (() => {
         }
       }
     }
-    // empresa e logotipo (14/12/2026): antes ficavam vazios na APR que não foi feita no gerador
+    // empresa, elaboração e logotipo (14/12/2026): antes ficavam vazios na APR que não foi feita no gerador
     const fOS = folhas.find(f => ehOS(f.nome));
-    try { c.empresa = (fOS && empresaDe(await fOS.ler())) || empresaDe(cel0); } catch (e) { console.error(e); }
+    try {
+      const celOS = fOS ? await fOS.ler() : null;
+      for (const [k, rot] of [['empresa', /empresa/], ['elaboracao', /elabora[çc][ãa]o/]]) c[k] = (celOS && campoOS(celOS, rot)) || campoOS(cel0, rot);
+    } catch (e) { console.error(e); }
     d.logo = await logoDaPlanilha(folhas);
     // revisão e data automáticas se baterem com o controle de revisão
     const u = d.historico.length - 1;
