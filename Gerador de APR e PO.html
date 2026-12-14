@@ -3345,7 +3345,7 @@ function edEtapa(e, i) {
       }}, 'Excluir')),
     el('div', {class: 'info', id: 'info-' + e.id}),
     el('div', {'data-campo': 'nome'}, campo('Nome da etapa', e, 'nome')),
-    selecao('Tamanho na página', e, 'tamanho', [['auto', 'Automático (meia página se couber)'], ['meia', 'Meia página'], ['inteira', 'Página inteira']]),
+    selecao('Tamanho na página', e, 'tamanho', [['auto', 'Automático'], ['meia', 'Meia página'], ['inteira', 'Página inteira']]),
     el('div', {class: 'sub', 'data-campo': 'pontos'}, 'Pontos de Atenção'),
     el('div', {class: 'pontos-at'}, PONTOS.map(p => el('label', {class: 'check'},
       el('input', {type: 'checkbox', checked: e.pontos.includes(p.id), onchange: ev => {
