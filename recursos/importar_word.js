@@ -985,10 +985,22 @@ const IMPORTAR = (() => {
         celulasCab.push(...linha.map(x => textoCel(x.tc)));
         // imagens do cabeçalho (logotipo), menos a linha dos EPI's básicos: não contam como anexo quando o cabeçalho se repete
         if (!linha.some(x => /EPI/.test(norm(textoCel(x.tc))))) ctx.cabTcs.push(...linha.map(x => x.tc));
+        if (!ctx.cabTopo) ctx.cabTopo = linha.map(x => x.tc);      // 1ª linha do cabeçalho: onde fica o logotipo
       }
       if (celulasCab.some(Boolean)) break;
     }
     const todoCab = celulasCab.join('\n');
+    // logotipo (14/12/2026): a 1ª imagem da 1ª linha do cabeçalho vai para o campo LOGOTIPO (cor original); o da JSL
+    // fica de fora. Só a 1ª linha: as de baixo podem ter legendas e ícones (pontos de atenção) que não são logotipo.
+    {
+      let jsl = false;
+      busca: for (const tc of ctx.cabTopo || []) for (const src of await imagensDe(tc, ctx)) {
+        const lg = await logoPNG(src);
+        if (lg && lg.jsl) { jsl = true; continue; }
+        if (lg) { Object.assign(c, {logoOriginal: lg.png, logo: lg.png, logoProp: lg.prop, logoCor: 'original'}); break busca; }
+      }
+      if (jsl && !c.logo) avisos.push('O logotipo do cabeçalho era o da JSL e não foi levado; use LOGOTIPO no Cabeçalho para inserir o da empresa.');
+    }
     // código: "PO.001", "PO 31", "PO.TI.070", "PO.037B", "PO.MAN - 03", "PO. OP-01", "PO - 117", "PO.MAN.13"
     // (só maiúsculas: "Porta 6B" não é código); revisão depois dele: "REV:01", "REV.000", "VER:01" (erro comum)
     const cr = codigoRev(todoCab);
@@ -1231,8 +1243,36 @@ const IMPORTAR = (() => {
     if (ctx.emf) avisos.push(`${ctx.emf} imagem(ns) em formato antigo (WMF/EMF) que não consegui converter ficaram de fora.`);
     return {doc: novo, avisos, completo: false, guardado: editadoNoWord || null};
   }
+  // ---------------- logotipo dos documentos antigos (14/12/2026) ----------------
+  // Imagem do cabeçalho -> PNG com no máximo 1200 px de lado e a proporção original (como o "Inserir logotipo").
+  // Logotipo redondo e vermelho da JSL (quase quadrado e com a maior parte vermelha): devolve {jsl: true}, porque os
+  // documentos da Siderol não levam mais o logotipo da JSL. Imagem que não abre ou muito pequena: null.
+  function logoPNG(src) {
+    return new Promise(ok => {
+      if (!src) return ok(null);
+      const im = new Image();
+      im.onload = () => {
+        const w0 = im.naturalWidth, h0 = im.naturalHeight;
+        if (w0 < 16 || h0 < 16) return ok(null);
+        const prop = w0 / h0;
+        const t = document.createElement('canvas'); t.width = t.height = 32;
+        const g = t.getContext('2d', {willReadFrequently: true}); g.drawImage(im, 0, 0, 32, 32);
+        const px = g.getImageData(0, 0, 32, 32).data;
+        let verm = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 128 && px[i] > 170 && px[i + 1] < 100 && px[i + 2] < 100) verm++;
+        if (prop > 0.75 && prop < 1.33 && verm / 1024 > 0.4) return ok({jsl: true});
+        const k = Math.min(1, 1200 / Math.max(w0, h0));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        ok({png: c.toDataURL('image/png'), prop: c.width / c.height});
+      };
+      im.onerror = () => ok(null);
+      im.src = src;
+    });
+  }
   // peças usadas também pela importação do Excel (importar_excel.js)
-  const ajuda = {lerZip, xml, todos, norm, esc, papel, pictogramas, frase, assinatura, assinaturaInteira, correlacao, codigoRev, nomePessoa};
+  const ajuda = {logoPNG, lerZip, xml, todos, norm, esc, papel, pictogramas, frase, assinatura, assinaturaInteira, correlacao, codigoRev, nomePessoa};
   return {importar, digitalTexto, ajuda};
 })();
 

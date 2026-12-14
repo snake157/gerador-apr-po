@@ -1,7 +1,7 @@
 // Leitor de Excel antigo (.xls, Excel 97-2003) feito no próprio gerador: lê o arquivo "composto" (CFB),
 // acha o fluxo Workbook e os registros BIFF8 com os textos e números das células e as mesclagens.
 // Devolve as abas no mesmo formato do leitor de .xlsx da APR: [{nome, ler() -> {A1: 'texto', '~A2': 'texto da mesclada'}}].
-// Não lê imagens nem formatação (a APR só precisa dos textos).
+// Não lê formatação. Imagens (14/12/2026): só PNG e JPEG, com a célula do canto de cima, para achar o logotipo.
 'use strict';
 
 const XLS = (() => {
@@ -108,9 +108,14 @@ const XLS = (() => {
     const dv = new DataView(wb.buffer, wb.byteOffset, wb.byteLength);
     // 1º passo: abas e textos compartilhados (no começo do arquivo, até o 1º EOF)
     const abas = []; let textos = [];
-    let p = 0, sstBlocos = null;
+    let p = 0, sstBlocos = null, grupo = null, emGrupo = false;
     while (p + 4 <= dv.byteLength) {
       const t = dv.getUint16(p, true), n = dv.getUint16(p + 2, true), q = p + 4;
+      // desenhos da pasta (MSODRAWINGGROUP): guardam as imagens
+      // (o Excel parte o grupo em vários MSODRAWINGGROUP seguidos ou em CONTINUE: tudo vai junto)
+      if (t === 0x00EB) { (grupo = grupo || []).push(wb.subarray(q, q + n)); emGrupo = true; }
+      else if (t === 0x003C && emGrupo) grupo.push(wb.subarray(q, q + n));
+      else emGrupo = false;
       if (t === 0x0809 && p > 0 && abas.length) { /* BOF de uma aba */ }
       if (t === 0x0085) abas.push({pos: dv.getUint32(q, true), tipo: dv.getUint8(q + 5), nome: texto(dv, q + 6, true)});
       else if (t === 0x00FC) sstBlocos = [new DataView(wb.buffer, wb.byteOffset + q, n)];
@@ -120,7 +125,26 @@ const XLS = (() => {
       p = q + n;
     }
     if (sstBlocos) textos = sst(sstBlocos);
-    return abas.filter(a => a.tipo === 0).map(a => ({nome: a.nome, ler: async () => {
+    let blips = null;
+    const imagensDaAba = a => {
+      if (!grupo) return [];
+      if (!blips) { try { blips = lerBlips(juntar(grupo)); } catch (e) { blips = []; } }
+      // desenhos da aba (MSODRAWING): cada forma com imagem diz qual imagem usa (pib) e a célula do canto de cima
+      const partes = [];
+      let p = a.pos;
+      while (p + 4 <= dv.byteLength) {
+        const t = dv.getUint16(p, true), n = dv.getUint16(p + 2, true), q = p + 4;
+        if (q + n > dv.byteLength || t === 0x000A) break;
+        if (t === 0x00EC) partes.push(wb.subarray(q, q + n));
+        p = q + n;
+      }
+      const out = [];
+      try {
+        for (const f of lerFormas(juntar(partes))) { const b = blips[f.pib - 1]; if (b) out.push({r: f.r, c: f.c, src: b}); }
+      } catch (e) { /* desenho que não deu para ler: sem imagens */ }
+      return out;
+    };
+    return abas.filter(a => a.tipo === 0).map(a => ({nome: a.nome, imagens: async () => imagensDaAba(a), ler: async () => {
       const cel = {}, merges = [];
       let p = a.pos, formula = null;
       while (p + 4 <= dv.byteLength) {
@@ -152,6 +176,59 @@ const XLS = (() => {
       }
       return cel;
     }}));
+  }
+  // ---------- imagens (OfficeArt) ----------
+  const juntar = partes => { const t = partes.reduce((s, x) => s + x.length, 0), u = new Uint8Array(t); let p = 0; for (const x of partes) { u.set(x, p); p += x.length; } return u; };
+  // registros OfficeArt: 8 bytes (versão/instância, tipo, tamanho); recipiente = versão 0xF
+  function* registros(u, ini, fim) {
+    const d = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    let p = ini;
+    while (p + 8 <= fim) {
+      const vi = d.getUint16(p, true), tipo = d.getUint16(p + 2, true), tam = d.getUint32(p + 4, true);
+      yield {ver: vi & 0xF, inst: vi >> 4, tipo, ini: p + 8, fim: Math.min(fim, p + 8 + tam)};
+      p += 8 + tam;
+    }
+  }
+  const dataUrl = (u, mime) => { let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return `data:${mime};base64,${btoa(b)}`; };
+  // BStoreContainer (F001) > FBSE (F007) > BLIP: PNG (F01E) e JPEG (F01D / F02A); outros formatos ficam null
+  function lerBlips(u) {
+    const out = [];
+    const achar = (ini, fim) => {
+      for (const r of registros(u, ini, fim)) {
+        if (r.tipo === 0xF007) {
+          const cbNome = u[r.ini + 33], bi = r.ini + 36 + cbNome;
+          let img = null;
+          for (const b of registros(u, bi, r.fim)) {
+            const dois = {0xF01E: 0x6E1, 0xF01D: 0x46B, 0xF02A: 0x46B}[b.tipo];
+            if (dois === undefined) break;
+            const ini2 = b.ini + 16 + (b.inst === dois || b.inst === 0x6E3 ? 16 : 0) + 1;
+            img = dataUrl(u.subarray(ini2, b.fim), b.tipo === 0xF01E ? 'image/png' : 'image/jpeg');
+            break;
+          }
+          out.push(img);
+        } else if (r.ver === 0xF) achar(r.ini, r.fim);
+      }
+    };
+    achar(0, u.length);
+    return out;
+  }
+  // SpContainer (F004): FOPT (F00B) com a propriedade 0x0104 (pib = nº da imagem) e ClientAnchor (F010) com a célula
+  function lerFormas(u) {
+    const d = new DataView(u.buffer, u.byteOffset, u.byteLength), out = [];
+    const andar = (ini, fim, forma) => {
+      for (const r of registros(u, ini, fim)) {
+        if (r.tipo === 0xF004) { const f = {}; andar(r.ini, r.fim, f); if (f.pib && f.r !== undefined) out.push(f); }
+        else if (r.ver === 0xF) andar(r.ini, r.fim, forma);
+        else if (forma && r.tipo === 0xF00B) {
+          for (let i = 0; i < r.inst && r.ini + i * 6 + 6 <= r.fim; i++) {
+            const id = d.getUint16(r.ini + i * 6, true);
+            if ((id & 0x3FFF) === 0x0104 && !(id & 0x8000)) forma.pib = d.getUint32(r.ini + i * 6 + 2, true);
+          }
+        } else if (forma && r.tipo === 0xF010 && r.fim - r.ini >= 18) { forma.c = d.getUint16(r.ini + 2, true); forma.r = d.getUint16(r.ini + 6, true); }
+      }
+    };
+    andar(0, u.length, null);
+    return out;
   }
   return {ehXLS, lerPlanilhas};
 })();

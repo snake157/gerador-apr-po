@@ -2338,7 +2338,7 @@ const APR = (() => {
     for (const s of wb.getElementsByTagNameNS('*', 'sheet')) {
       const id = s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || s.getAttribute('r:id');
       const alvo = 'xl/' + (rels[id] || '').replace(/^\/?(xl\/)?/, '');
-      folhas.push({nome: s.getAttribute('name'), ler: async () => {
+      folhas.push({nome: s.getAttribute('name'), imagens: () => imagensXlsx(z, alvo), ler: async () => {
         const x = xml(await z.texto(alvo));
         const cel = {};
         for (const c of x.getElementsByTagNameNS('*', 'c')) {
@@ -2360,6 +2360,76 @@ const APR = (() => {
       }});
     }
     return folhas;
+  }
+  // imagens de uma aba do .xlsx com a célula do canto de cima (r e c contados de 0) (14/12/2026, para o logotipo):
+  // imagens soltas (desenho da aba) e imagens dentro da célula (o A1 do modelo novo guarda o logotipo assim)
+  async function imagensXlsx(z, alvo) {
+    const {xml} = IMPORTAR.ajuda, todosT = (n, tag) => [...n.getElementsByTagNameNS('*', tag)];
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const pasta = parte => parte.slice(0, parte.lastIndexOf('/') + 1);
+    const resolver = (base, alvo) => { if (alvo.startsWith('/')) return alvo.slice(1); const p = pasta(base).split('/').filter(Boolean); for (const s of alvo.split('/')) { if (s === '..') p.pop(); else if (s !== '.') p.push(s); } return p.join('/'); };
+    const relsDe = async parte => { const t = await z.texto(pasta(parte) + '_rels/' + parte.slice(parte.lastIndexOf('/') + 1) + '.rels'); const o = {}; if (t) for (const r of todosT(xml(t), 'Relationship')) o[r.getAttribute('Id')] = {alvo: resolver(parte, r.getAttribute('Target')), tipo: r.getAttribute('Type') || ''}; return o; };
+    const MIME = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp'};
+    const url = async parte => { const m = MIME[parte.split('.').pop().toLowerCase()], d = m && await z.ler(parte); if (!d) return null; let b = ''; for (let i = 0; i < d.length; i += 0x8000) b += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000)); return `data:${m};base64,${btoa(b)}`; };
+    const out = [];
+    const rels = await relsDe(alvo);
+    for (const dr of Object.values(rels).filter(r => /\/drawing$/.test(r.tipo))) {
+      const t = await z.texto(dr.alvo); if (!t) continue;
+      const drRels = await relsDe(dr.alvo);
+      for (const anc of [...xml(t).documentElement.children]) {
+        const de = todosT(anc, 'from')[0], blip = todosT(anc, 'blip')[0];
+        if (!de || !blip || !todosT(anc, 'pic').length) continue;
+        const rel = drRels[blip.getAttributeNS(R, 'embed') || blip.getAttribute('r:embed')];
+        const src = rel && await url(rel.alvo);
+        if (src) out.push({r: +todosT(de, 'row')[0].textContent, c: +todosT(de, 'col')[0].textContent, src});
+      }
+    }
+    // imagem dentro da célula: vm -> valueMetadata -> futureMetadata (rvb) -> rdrichvalue (1º valor) -> richValueRel
+    const tm = await z.texto('xl/metadata.xml'), trv = await z.texto('xl/richData/rdrichvalue.xml'), trel = await z.texto('xl/richData/richValueRel.xml');
+    if (tm && trv && trel) {
+      const m = xml(tm), vmBk = todosT(todosT(m, 'valueMetadata')[0] || m, 'bk');
+      const fut = todosT(m, 'futureMetadata').find(f => f.getAttribute('name') === 'XLRICHVALUE');
+      const rvb = fut ? todosT(fut, 'rvb').map(x => +x.getAttribute('i')) : [];
+      const rvs = todosT(xml(trv), 'rv'), relIds = todosT(xml(trel), 'rel').map(x => x.getAttributeNS(R, 'id') || x.getAttribute('r:id'));
+      const rrels = await relsDe('xl/richData/richValueRel.xml');
+      const sh = xml(await z.texto(alvo));
+      for (const c of todosT(sh, 'c')) {
+        const vm = +c.getAttribute('vm'); if (!vm) continue;
+        const rc = todosT(vmBk[vm - 1] || sh, 'rc')[0]; if (!rc) continue;
+        const rv = rvs[rvb[+rc.getAttribute('v')]]; if (!rv) continue;
+        const v = todosT(rv, 'v')[0], rel = v && rrels[relIds[+v.textContent]];
+        const pos = /^([A-Z]+)(\d+)$/.exec(c.getAttribute('r') || '');
+        const src = rel && pos && await url(rel.alvo);
+        if (src) out.push({r: +pos[2] - 1, c: [...pos[1]].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1, src});
+      }
+    }
+    return out;
+  }
+  const ehOS = nome => /ordem de servi|^\s*O\.?\s*S\.?\s*$/i.test(nome || '');     // aba "Ordem de Serviço" (nas .xls antigas às vezes só "OS")
+  // logotipo da APR antiga (14/12/2026): imagem no alto (1ª ou 2ª linha) da Ordem de Serviço e, se não tiver, da 1ª aba;
+  // o da JSL fica de fora (nas APRs antigas o cabeçalho da Planilha Padrão tem o da JSL e a Ordem de Serviço o da Siderol)
+  async function logoDaPlanilha(folhas) {
+    for (const f of [folhas.find(f => ehOS(f.nome)), folhas[0]]) {
+      if (!f || !f.imagens) continue;
+      let ims = [];
+      try { ims = (await f.imagens()).filter(i => i.r <= 1).sort((a, b) => a.r - b.r || a.c - b.c); } catch (e) { console.error(e); }
+      for (const i of ims) { const lg = await IMPORTAR.ajuda.logoPNG(i.src); if (lg && lg.png) return lg.png; }
+    }
+    return '';
+  }
+  // "Empresa:" com o nome na mesma célula ou na célula à direita (Ordem de Serviço; senão a 1ª aba)
+  function empresaDe(cel) {
+    const L = porLinha(cel), umaLinha = s => String(s || '').replace(/\s+/g, ' ').trim();
+    for (const n of Object.keys(L).map(Number).sort((a, b) => a - b)) {
+      const ks = Object.keys(L[n]).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+      const i = ks.findIndex(k => /^\s*empresa\s*(:|$)/i.test(String(L[n][k])));
+      if (i < 0) continue;
+      const resto = umaLinha(depoisDe(L[n][ks[i]], 'EMPRESA'));
+      if (resto) return resto;
+      const viz = ks.slice(i + 1).map(k => umaLinha(L[n][k])).find(Boolean);
+      return viz && !/:$/.test(viz) ? viz : '';
+    }
+    return '';
   }
   const porLinha = cel => { const L = {}; for (const [k, v] of Object.entries(cel)) { const m = /^([A-Z]+)(\d+)$/.exec(k); if (!m) continue; (L[+m[2]] = L[+m[2]] || {})[m[1]] = v; } return L; };
   function dataISO(t) {
@@ -2489,6 +2559,10 @@ const APR = (() => {
         }
       }
     }
+    // empresa e logotipo (14/12/2026): antes ficavam vazios na APR que não foi feita no gerador
+    const fOS = folhas.find(f => ehOS(f.nome));
+    try { c.empresa = (fOS && empresaDe(await fOS.ler())) || empresaDe(cel0); } catch (e) { console.error(e); }
+    d.logo = await logoDaPlanilha(folhas);
     // revisão e data automáticas se baterem com o controle de revisão
     const u = d.historico.length - 1;
     c.revAuto = u >= 0 && pad2(u) === (c.revisao || '00') && (!c.data || d.historico[u].data === c.data);

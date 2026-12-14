@@ -353,6 +353,18 @@ const IMPORTAR_XL = (() => {
     if (!c.codigo || !cod) avisos.push('Não encontrei o código do PO; preencha no cabeçalho.');
     if (!c.elaborado) avisos.push('"Elaborado por" não encontrado.');
     if (!c.aprovado) avisos.push('"Aprovado por" não encontrado.');
+    // logotipo (14/12/2026): imagem das 2 primeiras linhas da planilha vai para o campo LOGOTIPO (cor original); o da
+    // JSL fica de fora. Só o topo: mais abaixo há fotos, EPIs e ícones que não são logotipo.
+    {
+      let jsl = false;
+      const topo = f0.desenhos.filter(d => d.tipo === 'img' && d.r <= 1 && d.r < rBas).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+      for (const d of topo) {
+        const lg = await IMPORTAR.ajuda.logoPNG(await img(d));
+        if (lg && lg.jsl) { jsl = true; continue; }
+        if (lg) { Object.assign(c, {logoOriginal: lg.png, logo: lg.png, logoProp: lg.prop, logoCor: 'original'}); break; }
+      }
+      if (jsl && !c.logo) avisos.push('O logotipo do cabeçalho era o da JSL e não foi levado; use LOGOTIPO no Cabeçalho para inserir o da empresa.');
+    }
     // EPI's básicos: imagens à direita do rótulo, até a legenda
     if (rBas < rTit) {
       let cBas = 0; for (let cc = 0; cc <= f0.maxC; cc++) if (/EPI.*BASICO/.test(norm(f0.txt(rBas, cc)))) { cBas = cc; break; }
